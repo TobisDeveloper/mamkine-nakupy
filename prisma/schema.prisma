@@ -1,0 +1,134 @@
+// Prisma schéma pre "Mamkine nákupy"
+// Databáza: Postgres (Vercel Postgres / Neon)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  member
+}
+
+enum SourceType {
+  text
+  link
+  tiktok
+}
+
+enum Store {
+  LIDL
+  KAUFLAND
+  TESCO
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(member)
+  familySize   Int      @default(4)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  recipes Recipe[]
+}
+
+model Recipe {
+  id           String       @id @default(cuid())
+  title        String
+  sourceUrl    String?
+  sourceType   SourceType   @default(text)
+  sourceText   String? // pôvodný vložený text / caption z TikToku
+  servings     Int          @default(4)
+  instructions String
+  createdBy    String
+  createdAt    DateTime     @default(now())
+
+  author      User             @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  ingredients Ingredient[]
+  mealPlans   MealPlan[]
+  listItems   ShoppingListItem[]
+}
+
+model Ingredient {
+  id       String  @id @default(cuid())
+  recipeId String
+  name     String
+  quantity Float?
+  unit     String?
+
+  recipe Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+}
+
+model MealPlan {
+  id              String   @id @default(cuid())
+  recipeId        String
+  date            DateTime @db.Date
+  servings        Int
+  confirmedByUser Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  recipe Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@index([date])
+}
+
+model ShoppingListItem {
+  id                String    @id @default(cuid())
+  ingredientName    String
+  quantity          Float?
+  unit              String?
+  isBought          Boolean   @default(false)
+  boughtAt          DateTime?
+  recommendedStore  Store?
+  recommendedPrice  Float?
+  priceComparison   Json? // snapshot porovnania cien pri kúpe
+  addedFromRecipeId String?
+  createdAt         DateTime  @default(now())
+
+  recipe Recipe? @relation(fields: [addedFromRecipeId], references: [id], onDelete: SetNull)
+
+  @@index([isBought])
+}
+
+model PurchaseHistory {
+  id             String   @id @default(cuid())
+  ingredientName String
+  boughtAt       DateTime @default(now())
+  store          Store?
+  price          Float?
+
+  @@index([boughtAt])
+  @@index([ingredientName])
+}
+
+// Cenová tabuľka pre priceLookup – primárne plnená manuálne adminom,
+// pripravená aj na periodické dopĺňanie jobom.
+model StorePrice {
+  id             String   @id @default(cuid())
+  ingredientName String // normalizovaný názov (lowercase, trim)
+  store          Store
+  price          Float
+  updatedAt      DateTime @updatedAt
+
+  @@unique([ingredientName, store])
+}
+
+// Log neúspešných prihlásení – podklad pre rate limiting aj audit.
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  email     String
+  ip        String
+  success   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([ip, createdAt])
+}
